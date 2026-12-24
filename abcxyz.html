@@ -25,6 +25,7 @@
   <p id="error" class="error" role="alert"></p>
 </section>
 <div id="output">
+<p id="warn" class="warn"></p>
 <div class="two">
   <section class="panel"><h2>Ma trận ABC–XYZ</h2><div id="matrix" class="wrap"></div><p class="note">Màu đậm hơn là nhóm chiếm nhiều giá trị hơn.</p></section>
   <section class="panel"><h2>Đường Pareto</h2><div id="pareto" class="chart"></div></section>
@@ -34,12 +35,12 @@
 </div>
 <section class="panel"><h2>Cách tính</h2>
 <ul>
-  <li>Giá trị = tổng nhu cầu × đơn giá. Xếp giảm dần rồi cộng dồn: tới 80% là A, tới 95% là B, còn lại là C. Mã đứng đầu luôn thuộc A.</li>
+  <li>Giá trị = tổng nhu cầu × đơn giá. Xếp giảm dần rồi cộng dồn: tới 80% là A, tới 95% là B, còn lại là C. Mã nằm vắt qua ngưỡng thuộc nhóm chứa phần lớn hơn của nó. Mã đứng đầu luôn thuộc A.</li>
   <li>CV = độ lệch chuẩn mẫu / trung bình nhu cầu mỗi kỳ. Mã không có nhu cầu xếp vào Z.</li>
 </ul>
 <p>Cách làm ABC theo Introduction to Materials Management, chương 9. Ngưỡng 80/95 và 0,5/1 là quy ước hay dùng, mỗi công ty có thể đặt khác. CV cao có thể do mùa vụ, không hẳn là khó dự báo: hãy thử mã đó ở trang Dự báo.</p></section>
-<script src="calc.js?v=f068f134"></script>
-<script src="charts.js?v=2871ae03"></script>
+<script src="calc.js?v=8ad9202b"></script>
+<script src="charts.js?v=1cea330c"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const rules = { cutX: { small: true }, cutY: { small: true } };
@@ -89,6 +90,8 @@ function render() {
   $("output").hidden = !!$("error").textContent;
   if ($("output").hidden) return;
 
+  const names = data.items.map((it) => it.name.toLowerCase()), twice = [...new Set(data.items.filter((it, i) => names.indexOf(names[i]) !== i).map((it) => it.name))];
+  $("warn").textContent = twice.length ? `Tên mã bị trùng: ${twice.slice(0, 3).join(", ")}${twice.length > 3 ? ` và ${twice.length - 3} mã khác` : ""}. Mỗi dòng đang được tính là một mã riêng; nếu là cùng một mã thì hãy cộng lại.` : "";
   const { rows, total } = abcXyz(data.items, c), group = (k) => rows.filter((r) => r.abc + r.xyz === k), share = (k) => sum(group(k).map((r) => r.share));
   const top = Math.max(...Object.keys(ADVICE).map(share));
   $("matrix").innerHTML = `<table class="matrix"><tr><th></th><th style="text-align:center">X (đều)</th><th style="text-align:center">Y (vừa)</th><th style="text-align:center">Z (thất thường)</th></tr>${["A", "B", "C"].map((a) => `<tr><th>${a}</th>${["X", "Y", "Z"].map((x) => { const k = a + x, t = share(k) / top; return `<td style="background:${rampColor(t)};color:${t > 0.45 ? "#fff" : "#191919"}"><b>${group(k).length} mã</b>${fmt(share(k), 1)}% giá trị</td>`; }).join("")}</tr>`).join("")}</table>`;
@@ -97,7 +100,7 @@ function render() {
   $("detail").innerHTML = `<table><tr><th>Mã</th><th>Tổng nhu cầu</th><th>Giá trị</th><th>% giá trị</th><th>% tích lũy</th><th>CV</th><th>Nhóm</th></tr>${rows.map((r) => `<tr><td>${escapeHtml(r.name)}</td><td>${fmt(r.units, 1)}</td><td>${fmt(r.value)}</td><td>${fmt(r.share, 1)}</td><td>${fmt(r.cum, 2)}</td><td>${r.cv === null ? "–" : fmt(r.cv, 2)}</td><td>${r.abc}${r.xyz}</td></tr>`).join("")}<tr><th>Tổng</th><th></th><th>${fmt(total)}</th><th></th><th></th><th></th><th></th></tr></table>`;
 }
 $("sample").onclick = () => { sample(); render(); };
-sample();
+if (!remember("dp-abcxyz", [$("data"), ...document.querySelectorAll("#cuts input")])) sample();
 keepFresh(render);
 </script>
 </body>

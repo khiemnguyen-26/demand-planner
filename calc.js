@@ -172,13 +172,23 @@ function compareModels(y, p, manual = {}) {
   return { rows, best: best.key, K, metric };
 }
 
+// Sai số của mô hình mùa vụ thường lớn hơn ở mùa cao điểm. So likelihood chuẩn của hai giả định:
+// sai số cùng cỡ mọi kỳ, hay sai số tỷ lệ với mức dự báo. Trả về sai số tương đối nếu giả định sau hợp hơn, nếu không thì null.
+function relativeError(y, F) {
+  const at = F.map((_, i) => i).filter((i) => F[i] !== null);
+  if (!at.length || at.some((i) => F[i] <= 0)) return null;
+  const abs = mean(at.map((i) => (y[i] - F[i]) ** 2)), rel = mean(at.map((i) => (y[i] / F[i] - 1) ** 2));
+  return rel > 0 && Math.log(rel) / 2 + mean(at.map((i) => Math.log(F[i]))) < Math.log(abs) / 2 ? Math.sqrt(rel) : null;
+}
+
 // Dự báo H kỳ tới kèm khoảng dự báo xấp xỉ ±z·sigma·√(hệ số lan truyền sai số).
-function project(row, p, H, z) {
+function project(row, p, H, z, y) {
   const sigma = Math.sqrt(Math.max(row.all.mse, row.test ? row.test.mse : 0)), m = MODELS[row.key];
+  const rel = y && (row.key === "winter" || row.key === "snaive") ? relativeError(y, row.run.F) : null, grow = rel && sigma / Math.sqrt(row.all.mse);
   return {
     sigma,
     points: Array.from({ length: H }, (_, i) => {
-      const f = Math.max(0, row.run.next(i + 1)), w = z * sigma * Math.sqrt(m.spread(i + 1, row.params, p));
+      const f = Math.max(0, row.run.next(i + 1)), w = z * (rel ? rel * grow * f : sigma) * Math.sqrt(m.spread(i + 1, row.params, p));
       return { f, lo: Math.max(0, f - w), hi: f + w };
     }),
   };
@@ -278,6 +288,8 @@ function simulate({ demand, sd, lead, leadSd = 0, Q, rop }, n, seed, steps = 20)
 // ---- ABC-XYZ ----
 
 // items: {name, cost, demand: [...]}; cutA, cutB là % giá trị tích lũy; cutX, cutY là ngưỡng CV.
+// Mã nằm vắt qua ngưỡng thuộc nhóm chứa phần lớn hơn của nó (xét điểm giữa), để danh sách ngắn không xếp mã lớn vào C.
+// Quy tắc này khớp ví dụ chương 9 và bài 9.17 của Arnold với ngưỡng 80/95.
 function abcXyz(items, { cutA = 80, cutB = 95, cutX = 0.5, cutY = 1 } = {}) {
   const rows = items.map((it) => {
     const units = sum(it.demand), m = units / it.demand.length;
@@ -287,10 +299,11 @@ function abcXyz(items, { cutA = 80, cutB = 95, cutX = 0.5, cutY = 1 } = {}) {
   const total = sum(rows.map((r) => r.value));
   let cum = 0;
   rows.forEach((r, i) => {
+    const middle = total ? (cum + r.value / 2) / total * 100 : 0;
     cum += r.value;
     r.share = total ? r.value / total * 100 : 0;
     r.cum = total ? cum / total * 100 : 0;
-    r.abc = r.value > 0 && (i === 0 || r.cum <= cutA + 1e-9) ? "A" : r.value > 0 && r.cum <= cutB + 1e-9 ? "B" : "C";
+    r.abc = r.value > 0 && (i === 0 || middle <= cutA + 1e-9) ? "A" : r.value > 0 && middle <= cutB + 1e-9 ? "B" : "C";
     r.xyz = r.cv === null ? "Z" : r.cv <= cutX ? "X" : r.cv <= cutY ? "Y" : "Z";
   });
   return { rows, total };
@@ -316,6 +329,24 @@ function fieldProblem(text, { integer = false, zero = false, small = false } = {
   return "";
 }
 
+// Đọc lịch sử nhu cầu: một cột (mỗi dòng một số) hoặc một hàng (cách nhau bằng tab, chấm phẩy hay dấu cách).
+// Ô trống và dòng nhiều số bị báo lỗi, vì tự bỏ qua sẽ làm lệch kỳ mà người dùng không biết.
+function parseSeries(text) {
+  const lines = text.replace(/^(\s*\n)+|\s+$/g, "").split(/\r?\n/), column = lines.length > 1;
+  const cells = column ? lines.map((s) => s.trim()) : lines[0].trim().split(/[\t;]/.test(lines[0]) ? /[\t;]/ : / +/).map((s) => s.trim());
+  if (cells.length === 1 && !cells[0]) return { values: [] };
+  const values = [];
+  for (const [i, s] of cells.entries()) {
+    const where = `${column ? "Dòng" : "Giá trị thứ"} ${i + 1}`, parts = s.split(/[\s;]+/).filter(Boolean);
+    if (!s) return { error: `${where} đang trống: kỳ không bán thì ghi 0, kỳ thiếu số liệu thì điền ước lượng.` };
+    if (parts.length > 1 && parts.every((x) => /^[\d.,]+$/.test(x))) return { error: `${where} ("${s.slice(0, 20)}") có ${parts.length} số: chỉ dán một cột số bán, và không để dấu cách trong số.` };
+    const why = fieldProblem(s, { zero: true });
+    if (why) return { error: `${where} ("${s.slice(0, 20)}"): ${why}.` };
+    values.push(parseNumber(s));
+  }
+  return { values };
+}
+
 function checkInputs(inputs, rowName, options) {
   const problems = [];
   for (const input of inputs) {
@@ -336,4 +367,4 @@ function removeRow(tr) {
   next.querySelector("button").focus();
 }
 
-if (typeof module !== "undefined") module.exports = { MODELS, regress, winterInit, demandPattern, errors, trackingSignal, fit, compareModels, project, cdf, zOf, loss, inventoryPolicy, policyCost, bestPolicy, simulate, abcXyz, parseNumber, fieldProblem };
+if (typeof module !== "undefined") module.exports = { MODELS, regress, winterInit, demandPattern, errors, trackingSignal, fit, compareModels, project, cdf, zOf, loss, inventoryPolicy, policyCost, bestPolicy, simulate, abcXyz, parseNumber, fieldProblem, parseSeries };

@@ -1,5 +1,5 @@
 // Biểu đồ SVG và mặt 3D trên canvas, không dùng thư viện ngoài.
-const fmt = (n, d = 0) => (Number.isFinite(n) ? n.toLocaleString("vi-VN", { maximumFractionDigits: d }) : "–");
+const fmt = (n, d = 0) => (Number.isFinite(n) ? n.toLocaleString("vi-VN", { maximumFractionDigits: d }).replace(/^-0$/, "0") : "–");
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const INK = "#191919", INK2 = "#666666", GRID_COLOR = "#e7e7e7", AXIS = "#c2c2c2";
 
@@ -151,15 +151,18 @@ function surfaceTable({ xs, ys, z, x, y, zAxis }) {
   return `<p class="note">Hàng: ${escapeHtml(x.title)}. Cột: ${escapeHtml(y.title)}. Ô: ${escapeHtml(zAxis.title)}.</p><div class="wrap"><table><tr><th></th>${J.map((j) => `<th>${y.text(ys[j])}</th>`).join("")}</tr>${I.map((i) => `<tr><td>${x.text(xs[i])}</td>${J.map((j) => `<td>${zAxis.text(z[i][j])}</td>`).join("")}</tr>`).join("")}</table></div>`;
 }
 
-// Đọc chuỗi số dán từ Excel: mỗi số cách nhau bằng xuống dòng, tab, dấu cách hoặc chấm phẩy.
-function parseSeries(text) {
-  const parts = text.split(/[\s;]+/).filter(Boolean), values = [];
-  for (const [i, s] of parts.entries()) {
-    const why = fieldProblem(s, { zero: true });
-    if (why) return { error: `Giá trị thứ ${i + 1} ("${s.slice(0, 20)}"): ${why}.` };
-    values.push(parseNumber(s));
-  }
-  return { values };
+// Giữ nội dung các ô trong tab này khi chuyển trang hoặc tải lại; đóng tab là mất. Trả về true nếu có dữ liệu cũ.
+function remember(key, fields) {
+  const id = (f) => f.id || f.name;
+  let found = false;
+  try {
+    const old = JSON.parse(sessionStorage.getItem(key));
+    if (old) { for (const f of fields) if (typeof old[id(f)] === "string") f.value = old[id(f)]; found = true; }
+  } catch { /* không dùng được bộ nhớ của trình duyệt thì thôi */ }
+  window.addEventListener("pagehide", () => {
+    try { sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(fields.map((f) => [id(f), f.value])))); } catch { /* như trên */ }
+  });
+  return found;
 }
 
 // Vẽ lại sau khi ngừng gõ, khi đổi cỡ cửa sổ và khi bấm Back.
