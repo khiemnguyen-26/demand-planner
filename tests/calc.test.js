@@ -42,9 +42,13 @@ test("fill rate và cycle service level, Chopra 12-2 và 12-4", () => {
 
 test("ABC: % tích lũy theo ví dụ của Arnold, chương 9", () => {
   const value = [2200, 24000, 400, 1300, 6000, 250, 200, 3000, 400, 500];
-  const { rows } = c.abcXyz(value.map((v, i) => ({ name: `P${i + 1}`, cost: 1, demand: [v / 2, v / 2] })), { cutA: 80, cutB: 96 });
+  const { rows } = c.abcXyz(value.map((v, i) => ({ name: `P${i + 1}`, cost: 1, demand: [v / 2, v / 2] })), { cutA: 80, cutB: 95 });
   [62.75, 78.43, 86.27, 92.03, 95.42, 96.73, 97.78, 98.82, 99.48, 100].forEach((x, i) => near(rows[i].cum, x, 0.01, `mã ${i + 1}`));
   assert.strictEqual(rows.map((r) => r.abc).join(""), "AABBBCCCCC");
+  // Bài 9.17, trang 253.
+  const items = [[21000, 1], [5000, 40], [1600, 3], [12000, 1], [1000, 100], [50, 50], [800, 2], [10000, 3], [4000, 1], [5000, 1]].map(([n, cost], i) => ({ name: String(i + 1), cost, demand: [n / 2, n / 2] }));
+  const of = (k) => c.abcXyz(items).rows.filter((r) => r.abc === k).map((r) => r.name).join();
+  assert.deepStrictEqual([of("A"), of("B"), of("C")], ["2,5", "8,1,4", "10,3,9,6,7"]);
 });
 
 test("mã đứng đầu luôn thuộc A, mã không bán thuộc CZ", () => {
@@ -106,4 +110,32 @@ test("đọc số kiểu Việt Nam và báo lỗi ô nhập", () => {
   assert.strictEqual(c.parseNumber("60,5"), 60.5);
   for (const bad of ["", "abc", "-1", "0", "1.500", "9".repeat(400)]) assert.ok(c.fieldProblem(bad), bad);
   assert.strictEqual(c.fieldProblem("0", { zero: true }), "");
+});
+
+test("đọc lịch sử: cột, hàng, và báo lỗi thay vì bỏ qua ô trống hay trộn cột", () => {
+  assert.deepStrictEqual(c.parseSeries("10\r\n12,5\r\n0\r\n").values, [10, 12.5, 0]);
+  for (const s of ["10 12 13", "10\t12\t13", "10; 12; 13", "\n10\n12\n13\n\n"]) assert.deepStrictEqual(c.parseSeries(s).values, [10, 12, 13], s);
+  assert.deepStrictEqual(c.parseSeries(" \n").values, []);
+  assert.match(c.parseSeries("10\n12\n\n11").error, /Dòng 3 đang trống/);
+  assert.match(c.parseSeries("10\t\t11").error, /Giá trị thứ 2 đang trống/);
+  assert.match(c.parseSeries("2016\t100\n2017\t110").error, /Dòng 1 .*có 2 số/);
+  assert.match(c.parseSeries("1\u00a0200\n1\u00a0300").error, /có 2 số/);
+  assert.match(c.parseSeries("Nhu cầu\n10\n12").error, /Dòng 1 \("Nhu cầu"\): không phải số/);
+});
+
+test("ABC: mã vắt qua ngưỡng thuộc nhóm chứa phần lớn hơn", () => {
+  const abc = (...v) => c.abcXyz(v.map((x, i) => ({ name: `M${i}`, cost: x, demand: [1, 1] }))).rows.map((r) => r.abc).join("");
+  assert.strictEqual(abc(70, 26, 4), "ABC");
+  assert.strictEqual(abc(49, 49, 2), "AAC");
+  assert.strictEqual(abc(99, 1, 0), "ACC");
+});
+
+test("khoảng dự báo mùa vụ rộng hơn ở mùa cao điểm khi sai số tỷ lệ với nhu cầu", () => {
+  const wide = (noise) => {
+    const y = Array.from({ length: 48 }, (_, i) => { const base = i % 4 === 3 ? 400 : 100, e = [1, -1, -1, 1, 1, -1, 1, -1][(i * 3 + (i >> 2)) % 8]; return base + e * noise(base); });
+    const r = c.compareModels(y, 4).rows.find((x) => x.key === "winter"), o = c.project(r, 4, 4, 1, y).points;
+    return (o[3].hi - o[3].lo) / (o[0].hi - o[0].lo);
+  };
+  assert.ok(wide((b) => b * 0.1) > 2.5);
+  assert.ok(wide(() => 10) < 1.5);
 });
