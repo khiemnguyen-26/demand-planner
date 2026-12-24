@@ -139,3 +139,45 @@ test("khoảng dự báo mùa vụ rộng hơn ở mùa cao điểm khi sai số
   assert.ok(wide((b) => b * 0.1) > 2.5);
   assert.ok(wide(() => 10) < 1.5);
 });
+
+test("đọc lịch sử: chấm phẩy cuối hàng được bỏ qua, nhiều khoảng trắng không làm chậm", () => {
+  assert.deepStrictEqual(c.parseSeries("10;12;13;").values, [10, 12, 13]);
+  assert.match(c.parseSeries("10;12;;").error, /đang trống/);
+  const start = Date.now();
+  c.parseSeries("1" + " ".repeat(2e5) + "2"); c.parseSeries("1\n" + "\n".repeat(5e4) + "2");
+  assert.ok(Date.now() - start < 1000);
+});
+
+test("khoảng dự báo không co về 0 ở mùa có dự báo 0", () => {
+  const y = [50, 60, 70, 80, 55, 66, 75, 90, 52, 58, 72, 0], r = c.compareModels(y, 4).rows.find((x) => x.key === "snaive");
+  const q = c.project(r, 4, 4, 1.28, y).points[3];
+  assert.strictEqual(q.f, 0); assert.ok(q.hi > 0);
+});
+
+test("khoảng dự báo: đúng công thức, rộng dần theo số kỳ, không âm", () => {
+  const y = [20, 24, 19, 23, 21, 26, 18, 22, 25, 20, 23, 21], rows = c.compareModels(y, 1).rows;
+  const of = (key) => rows.find((x) => x.key === key);
+  const check = (key, factor) => {
+    const row = of(key), o = c.project(row, 1, 3, 1.28), sigma = Math.sqrt(Math.max(row.all.mse, row.test.mse));
+    near(o.sigma, sigma, 1e-9, `${key} sigma`);
+    o.points.forEach((q, i) => { const w = 1.28 * sigma * Math.sqrt(factor(i + 1, row.params)); near(q.hi - q.f, w, 1e-9, `${key} cận trên ${i + 1}`); near(q.lo, Math.max(0, q.f - w), 1e-9, `${key} cận dưới ${i + 1}`); });
+  };
+  check("naive", (h) => h);
+  check("ma", (h, p) => 1 + 1 / p.N);
+  check("ses", (h, p) => 1 + (h - 1) * p.a ** 2);
+  check("holt", (h, p) => Array.from({ length: h - 1 }, (_, j) => (p.a + p.a * p.b * (j + 1)) ** 2).reduce((s, x) => s + x, 1));
+  assert.ok(c.project(of("naive"), 1, 40, 1.28).points.every((q) => q.lo >= 0));
+});
+
+test("phân loại nhu cầu theo ngưỡng ADI 1,32 và CV² 0,49", () => {
+  const name = (y) => c.demandPattern(y).name.split(" ")[0];
+  assert.strictEqual(name([10, 11, 9, 10]), "Smooth");
+  assert.strictEqual(name([1, 1, 1, 20]), "Erratic");
+  assert.strictEqual(name([0, 10, 0, 10]), "Intermittent");
+  assert.strictEqual(name([0, 1, 0, 1, 0, 1, 0, 20]), "Lumpy");
+  assert.strictEqual(c.demandPattern([0, 0]).name, "Không có nhu cầu");
+  const d = c.demandPattern([0, 2, 4, 6]);
+  near(d.adi, 4 / 3, 1e-9, "ADI"); near(d.cv2, 0.25, 1e-9, "CV²");
+  assert.strictEqual(name([...Array(25).fill(5), ...Array(8).fill(0)]), "Intermittent");
+  assert.strictEqual(name([...Array(100).fill(5), ...Array(31).fill(0)]), "Smooth");
+});
