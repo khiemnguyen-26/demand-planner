@@ -39,13 +39,16 @@ function lineChart(box, { series, bands = [], refs = [], xLabels, xTicks, xTitle
   named.forEach((r, i) => { if (i) r.at = Math.max(r.at, named[i - 1].at + 14); });
   box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${escapeHtml(yTitle)} theo ${escapeHtml(xTitle)}">
     ${yt.map((v) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="${Math.abs(v) < step * 1e-6 ? AXIS : GRID_COLOR}"/><text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${tickText(v, Math.max(Math.abs(hi), Math.abs(lo)))}</text>`).join("")}
-    ${shown.map((i) => `<text x="${X(i)}" y="${H - m.b + 18}" text-anchor="${i === n - 1 && n > 1 ? "end" : "middle"}">${escapeHtml(xLabels[i])}</text>`).join("")}
+    ${shown.map((i) => `<text class="xt" x="${X(i)}" y="${H - m.b + 18}" text-anchor="${i === n - 1 && n > 1 ? "end" : "middle"}">${escapeHtml(xLabels[i])}</text>`).join("")}
     <text x="${(m.l + W - m.r) / 2}" y="${H - 6}" text-anchor="middle">${escapeHtml(xTitle)}</text><text x="4" y="12">${escapeHtml(yTitle)}</text>
     ${bands.map((b) => `<path d="${area(b)}" fill="${b.color}" opacity=".14"/>`).join("")}
     ${named.map((r) => `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(r.y)}" y2="${Y(r.y)}" stroke="${INK2}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${W - m.r + 6}" y="${r.at}">${escapeHtml(r.name)}</text>`).join("")}
     ${series.map((s) => `<path d="${path(s.values)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${s.values.map((v, i) => (v !== null && (s.dots || (s.mark || []).includes(i)) ? `<circle cx="${X(i)}" cy="${Y(v)}" r="4" fill="${s.color}" stroke="#fff" stroke-width="2"/>` : "")).join("")}`).join("")}
     <line class="cross" y1="${m.t}" y2="${H - m.b}" stroke="${INK2}" visibility="hidden"/></svg>`;
   const svg = box.firstChild, cross = svg.querySelector(".cross");
+  // Bỏ nhãn trục x đè lên nhãn bên phải nó, nên nhãn cuối luôn còn.
+  let edge = Infinity;
+  for (const t of [...svg.querySelectorAll(".xt")].reverse()) { const b = t.getBBox(); if (b.x + b.width > edge - 6) t.remove(); else edge = b.x; }
   svg.onpointermove = (e) => {
     const r = svg.getBoundingClientRect(), k = W / r.width, i = Math.max(0, Math.min(n - 1, Math.round(((e.clientX - r.left) * k - m.l) / (W - m.l - m.r) * (n - 1))));
     const lines = [...series.filter((s) => s.values[i] !== null).map((s) => `${escapeHtml(s.name)}: <b>${fmt(s.values[i], digits)}</b>`), ...bands.filter((b) => b.lo[i] !== null).map((b) => `${escapeHtml(b.name)}: ${fmt(b.lo[i], digits)} – ${fmt(b.hi[i], digits)}`)];

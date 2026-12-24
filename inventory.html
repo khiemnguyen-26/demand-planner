@@ -51,8 +51,8 @@
   <li>Tổng chi phí = đặt hàng + giữ hàng (Q/2 + safety stock) + thiếu hàng (số lần đặt × ESC × thiệt hại mỗi đơn vị), chưa gồm tiền hàng</li>
 </ul>
 <p>Theo Chopra, Supply Chain Management, chương 11 và 12. Giả định nhu cầu phân phối chuẩn, theo dõi tồn kho liên tục và khách chờ khi thiếu hàng. Không hợp với hàng bán rất chậm hoặc ngắt quãng.</p></section>
-<script src="calc.js?v=8ad9202b"></script>
-<script src="charts.js?v=1cea330c"></script>
+<script src="calc.js?v=aa546141"></script>
+<script src="charts.js?v=25ed613c"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const rules = { sd: { zero: true }, leadSd: { zero: true, small: true }, lead: { small: true }, periods: { integer: true }, orderCost: {}, shortCost: { zero: true }, q: { zero: true }, rate: { small: true }, target: { small: true } };
@@ -67,8 +67,8 @@ if (["d", "s"].every((k) => /^\d+(\.\d+)?$/.test(given.get(k) || ""))) {
   const put = (n, v) => { el(n).value = v.replace(".", ","); };
   put("demand", given.get("d")); put("sd", given.get("s"));
   const year = ["4", "12", "52"].includes(given.get("p"));
-  if (year) put("periods", given.get("p"));
-  $("from").textContent = `Nhu cầu và sigma lấy từ trang dự báo${year ? ", số kỳ mỗi năm lấy theo mùa vụ" : ". Kiểm tra lại số kỳ mỗi năm cho khớp dữ liệu của bạn"}.`;
+  put("periods", year ? given.get("p") : "12");
+  $("from").textContent = `Nhu cầu và sigma lấy từ trang dự báo${year ? ", số kỳ mỗi năm lấy theo mùa vụ" : ". Số kỳ mỗi năm đang để 12, hãy sửa nếu dữ liệu của bạn không theo tháng"}.`;
   // Bỏ phần sau dấu # để tải lại trang không ghi đè số bạn vừa sửa.
   history.replaceState(null, "", location.pathname + location.search);
 }
@@ -96,7 +96,7 @@ function render() {
   const small = r.Q < 10 ? 2 : 0, n = 24, sim = simulate({ ...v, Q: r.Q, rop: r.rop }, n, seed);
   lineChart($("sim"), { series: [{ name: "Tồn kho", color: "#257de0", values: sim.stock }], refs: [{ y: r.rop, name: `Điểm đặt hàng ${units(r.rop)}` }, ...(r.ss > 0 ? [{ y: r.ss, name: `Safety stock ${units(r.ss)}` }] : [])], xLabels: sim.stock.map((_, i) => `Kỳ ${Math.floor(i / sim.steps) + 1}`), xTicks: [0, 3, 6, 9, 12, 15, 18, 21].map((k) => k * sim.steps), xTitle: "Kỳ (số mô phỏng)", yTitle: "Tồn kho thực có", height: 300, digits: small });
   const long = simulate({ ...v, Q: r.Q, rop: r.rop }, 3000, 99);
-  $("simNote").textContent = `Đường dưới 0 là đang nợ hàng khách. Lượt này hết hàng ${sim.bad}/${sim.cycles} chu kỳ. Chạy thử 3.000 kỳ: cycle service level ${long.cycles ? fmt((1 - long.bad / long.cycles) * 100, 1) : "–"}% (công thức ${fmt(r.csl * 100, 1)}%), fill rate ${fmt(long.fill * 100, 2)}% (công thức ${fmt(r.fill * 100, 2)}%). Mô phỏng kiểm kho 20 lần mỗi kỳ thay vì liên tục nên đặt hàng trễ hơn một chút và cả hai số thường thấp hơn công thức.`;
+  $("simNote").textContent = `Đường dưới 0 là đang nợ hàng khách. Lượt này hết hàng ${sim.bad}/${sim.cycles} chu kỳ. Chạy thử 3.000 kỳ: ${long.cycles ? `cycle service level ${fmt((1 - long.bad / long.cycles) * 100, 1)}%` : "chưa hết chu kỳ nào nên chưa đo được cycle service level"} (công thức ${fmt(r.csl * 100, 1)}%), fill rate ${fmt(long.fill * 100, 2)}% (công thức ${fmt(r.fill * 100, 2)}%). Mô phỏng kiểm kho 20 lần mỗi kỳ thay vì liên tục nên đặt hàng trễ hơn một chút và cả hai số thường thấp hơn công thức.`;
 
   // Mặt chi phí: Q quanh EOQ, mức phục vụ 50% đến 99,9%, mở xuống thấp hơn nếu chính sách đang chọn dưới 50%.
   const floor = Math.max(0.001, Math.min(0.5, r.csl));

@@ -188,7 +188,7 @@ function project(row, p, H, z, y) {
   return {
     sigma,
     points: Array.from({ length: H }, (_, i) => {
-      const f = Math.max(0, row.run.next(i + 1)), w = z * (rel ? rel * grow * f : sigma) * Math.sqrt(m.spread(i + 1, row.params, p));
+      const f = Math.max(0, row.run.next(i + 1)), w = z * (rel && f > 0 ? rel * grow * f : sigma) * Math.sqrt(m.spread(i + 1, row.params, p));
       return { f, lo: Math.max(0, f - w), hi: f + w };
     }),
   };
@@ -332,7 +332,9 @@ function fieldProblem(text, { integer = false, zero = false, small = false } = {
 // Đọc lịch sử nhu cầu: một cột (mỗi dòng một số) hoặc một hàng (cách nhau bằng tab, chấm phẩy hay dấu cách).
 // Ô trống và dòng nhiều số bị báo lỗi, vì tự bỏ qua sẽ làm lệch kỳ mà người dùng không biết.
 function parseSeries(text) {
-  const lines = text.replace(/^(\s*\n)+|\s+$/g, "").split(/\r?\n/), column = lines.length > 1;
+  const blank = text.match(/^\s*/)[0];
+  const lines = text.slice(blank.lastIndexOf("\n") + 1).trimEnd().split(/\r?\n/), column = lines.length > 1;
+  if (!column && lines[0].endsWith(";")) lines[0] = lines[0].slice(0, -1);
   const cells = column ? lines.map((s) => s.trim()) : lines[0].trim().split(/[\t;]/.test(lines[0]) ? /[\t;]/ : / +/).map((s) => s.trim());
   if (cells.length === 1 && !cells[0]) return { values: [] };
   const values = [];
