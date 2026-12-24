@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tồn kho | Demand Planner</title>
+<meta name="description" content="Tính EOQ, safety stock và điểm đặt hàng từ nhu cầu và sai số dự báo, rồi xem chi phí thay đổi ra sao khi đổi chính sách.">
+<link rel="stylesheet" href="style.css?v=88b28186">
+</head>
+<body>
+<nav><a href="index.html">Dự báo nhu cầu</a><strong>Tồn kho</strong><a href="abcxyz.html">ABC–XYZ</a></nav>
+<h1>Tồn kho</h1>
+<p>Tính EOQ, safety stock và điểm đặt hàng từ nhu cầu và sai số dự báo, rồi xem chi phí thay đổi ra sao khi đổi chính sách.</p>
+<div class="side">
+<section class="panel">
+  <h2>Thông số</h2>
+  <p id="from" class="note"></p>
+  <div id="input" class="fields">
+    <label>Nhu cầu trung bình mỗi kỳ <input name="demand" inputmode="decimal" value="1000"></label>
+    <label>Sigma mỗi kỳ (sai số dự báo) <input name="sd" inputmode="decimal" value="200"></label>
+    <label>Số kỳ mỗi năm <input name="periods" inputmode="numeric" value="12"></label>
+    <label>Lead time (kỳ) <input name="lead" inputmode="decimal" value="1"></label>
+    <label>Sigma lead time (kỳ) <input name="leadSd" inputmode="decimal" value="0,2"></label>
+    <label>Chi phí mỗi lần đặt <input name="orderCost" inputmode="decimal" value="1500000"></label>
+    <label>Giá vốn mỗi đơn vị <input name="unit" inputmode="decimal" value="120000"></label>
+    <label>Chi phí giữ hàng (%/năm) <input name="rate" inputmode="decimal" value="20"></label>
+    <label>Thiệt hại mỗi đơn vị thiếu <input name="shortCost" inputmode="decimal" value="30000"></label>
+    <label>Lượng đặt Q (0 = EOQ) <input name="q" inputmode="decimal" value="0"></label>
+    <label>Mục tiêu theo <select id="basis"><option value="csl">Cycle service level</option><option value="fill">Fill rate</option></select></label>
+    <label>Mức mục tiêu (%) <input name="target" inputmode="decimal" value="95"></label>
+  </div>
+  <p id="error" class="error" role="alert"></p>
+</section>
+<div id="top">
+  <section class="panel"><div id="stats" class="stats" aria-live="polite"></div><p id="warn" class="warn"></p></section>
+  <section class="panel" style="margin-top:16px"><h2>Mô phỏng tồn kho 24 kỳ</h2><div class="buttons"><button id="again" type="button">Mô phỏng lượt khác</button></div><div id="sim" class="chart"></div><p id="simNote" class="note"></p></section>
+</div>
+</div>
+<div id="output" class="two">
+  <section class="panel"><h2>Tổng chi phí theo lượng đặt và mức phục vụ</h2><p id="surfaceNote" class="note"></p><div id="surface" class="chart"></div><div class="ramp">thấp <i></i> cao</div>
+    <details><summary>Xem bảng số</summary><div id="surfaceTable"></div></details></section>
+  <div><section class="panel"><h2>Giá của mức phục vụ</h2><p class="note">Mỗi điểm phần trăm cuối cùng cần nhiều safety stock hơn điểm trước đó.</p><div id="curve" class="chart"></div></section>
+  <section class="panel" style="margin-top:16px"><h2>So chính sách</h2><div id="policies" class="wrap"></div></section></div>
+</div>
+<section class="panel"><h2>Công thức và nguồn</h2>
+<ul>
+  <li>EOQ = √(2 × nhu cầu năm × chi phí đặt / chi phí giữ một đơn vị một năm)</li>
+  <li>Sigma trong lead time = √(L × σ² + D² × σ<sub>L</sub>²)</li>
+  <li>Safety stock = z × sigma trong lead time. Điểm đặt hàng = D × L + safety stock</li>
+  <li>Cycle service level: xác suất một chu kỳ không hết hàng. Fill rate: phần nhu cầu được giao ngay từ kho, = 1 − ESC / Q</li>
+  <li>Tổng chi phí = đặt hàng + giữ hàng (Q/2 + safety stock) + thiếu hàng (số lần đặt × ESC × thiệt hại mỗi đơn vị), chưa gồm tiền hàng</li>
+</ul>
+<p>Theo Chopra, Supply Chain Management, chương 11 và 12. Giả định nhu cầu phân phối chuẩn, theo dõi tồn kho liên tục và khách chờ khi thiếu hàng. Không hợp với hàng bán rất chậm hoặc ngắt quãng.</p></section>
+<script src="calc.js?v=f068f134"></script>
+<script src="charts.js?v=2871ae03"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const rules = { sd: { zero: true }, leadSd: { zero: true, small: true }, lead: { small: true }, periods: { integer: true }, orderCost: {}, shortCost: { zero: true }, q: { zero: true }, rate: { small: true }, target: { small: true } };
+const el = (n) => document.querySelector(`#input [name=${n}]`);
+const units = (v) => fmt(v, Math.abs(v) < 10 ? 2 : 0);
+let seed = 1;
+
+// Nhận nhu cầu và sigma từ trang dự báo.
+const given = new URLSearchParams(location.hash.slice(1));
+if (["d", "s"].every((k) => /^\d+(\.\d+)?$/.test(given.get(k) || ""))) {
+  const put = (n, v) => { el(n).value = v.replace(".", ","); };
+  put("demand", given.get("d")); put("sd", given.get("s"));
+  $("from").textContent = "Nhu cầu và sigma lấy từ trang dự báo. Kiểm tra lại số kỳ mỗi năm cho khớp dữ liệu của bạn.";
+}
+
+function render() {
+  const inputs = [...$("input").querySelectorAll("input")];
+  let error = checkInputs(inputs, "", rules);
+  const v = Object.fromEntries(inputs.map((i) => [i.name, parseNumber(i.value, (rules[i.name] || {}).small)]));
+  if (!error && !(v.target >= 50 && v.target <= 99.99)) { el("target").setAttribute("aria-invalid", "true"); error = "Mức mục tiêu nằm trong khoảng 50 đến 99,99%."; }
+  $("error").textContent = error;
+  $("top").hidden = $("output").hidden = !!error;
+  if (error) return;
+
+  const base = { ...v, hold: v.unit * v.rate / 100, target: v.target / 100, basis: $("basis").value }, r = inventoryPolicy(base), best = bestPolicy({ ...base, ...r });
+  const notes = [];
+  if (v.rate < 1) notes.push("Chi phí giữ hàng dưới 1%/năm là rất thấp; nếu ý bạn là 20% thì gõ 20.");
+  if (v.demand && v.sd / v.demand > 0.5) notes.push("Sigma trên 50% nhu cầu: giả định phân phối chuẩn kém tin cậy.");
+  if (r.ss < 0) notes.push("Fill rate mục tiêu đạt được mà không cần safety stock vì mỗi lần đặt đã nhiều.");
+  if (r.Q < r.sigma) notes.push("Lượng đặt nhỏ hơn sigma trong lead time: công thức fill rate và chi phí thiếu hàng không còn chính xác.");
+  if (r.Q < r.mu) notes.push("Lượng đặt nhỏ hơn nhu cầu trong lead time, nên thường có nhiều đơn đang trên đường cùng lúc; tồn kho để so với điểm đặt hàng phải gồm cả hàng đang về.");
+  if (v.shortCost > 0 && !best && r.sigma > 0) notes.push("Thiệt hại khi thiếu hàng quá nhỏ so với chi phí giữ hàng nên không tính được phương án rẻ nhất.");
+  $("warn").textContent = notes.join(" ");
+  $("stats").innerHTML = [["EOQ", units(r.eoq)], ["Safety stock", units(r.ss)], ["Điểm đặt hàng", units(r.rop)], ["Cycle service level", `${fmt(r.csl * 100, 2)}%`], ["Fill rate", `${fmt(r.fill * 100, 2)}%`], ["Vòng quay tồn kho", r.average > 0 ? `${fmt(r.annual / r.average, 1)} lần/năm` : "–"]].map(([k, x]) => `<div>${k}<b>${x}</b></div>`).join("");
+
+  const n = 24, sim = simulate({ ...v, Q: r.Q, rop: r.rop }, n, seed);
+  lineChart($("sim"), { series: [{ name: "Tồn kho", color: "#257de0", values: sim.stock }], refs: [{ y: r.rop, name: `Điểm đặt hàng ${fmt(r.rop)}` }, ...(r.ss > 0 ? [{ y: r.ss, name: `Safety stock ${fmt(r.ss)}` }] : [])], xLabels: sim.stock.map((_, i) => `Kỳ ${Math.floor(i / sim.steps) + 1}`), xTicks: [0, 3, 6, 9, 12, 15, 18, 21].map((k) => k * sim.steps), xTitle: "Kỳ (số mô phỏng)", yTitle: "Tồn kho thực có", height: 300 });
+  const long = simulate({ ...v, Q: r.Q, rop: r.rop }, 3000, 99);
+  $("simNote").textContent = `Đường dưới 0 là đang nợ hàng khách. Lượt này hết hàng ${sim.bad}/${sim.cycles} chu kỳ. Chạy thử 3.000 kỳ: fill rate ${fmt(long.fill * 100, 2)}%, công thức cho ${fmt(r.fill * 100, 2)}%. Mô phỏng kiểm kho 20 lần mỗi kỳ thay vì liên tục nên thường thấp hơn một chút.`;
+
+  // Mặt chi phí: Q quanh EOQ, mức phục vụ 50% đến 99,9%.
+  const near = [r.eoq, r.Q, best ? best.Q : r.eoq], lo = Math.min(...near) * 0.4, hi = Math.max(...near) * 1.8, xs = Array.from({ length: 29 }, (_, i) => lo + (hi - lo) * i / 28), ys = Array.from({ length: 25 }, (_, j) => 0.5 + 0.499 * j / 24);
+  const zs = ys.map(zOf), cost = xs.map((Q) => zs.map((z) => policyCost({ ...r, orderCost: v.orderCost, hold: base.hold, shortCost: v.shortCost, Q, z }).total));
+  const close = (a, t) => a.reduce((b, x, i) => (Math.abs(x - t) < Math.abs(a[b] - t) ? i : b), 0);
+  const marks = [{ i: close(xs, r.Q), j: close(ys, r.csl), name: "đang chọn", color: "#f47230" }];
+  if (best && best.csl >= 0.5) marks.push({ i: close(xs, best.Q), j: close(ys, best.csl), name: "rẻ nhất", color: "#00b894", left: true });
+  const sorted = cost.flat().sort((a, b) => a - b), cap = sorted[Math.floor(sorted.length * 0.93)];
+  const spec = { xs, ys, z: cost, cap, marks, x: { title: "Lượng đặt Q", text: (x) => fmt(x) }, y: { title: "Mức phục vụ", text: (x) => `${fmt(x * 100, 1)}%` }, zAxis: { title: "Chi phí/năm", text: (x) => fmt(x) } };
+  $("surfaceNote").textContent = `${v.shortCost > 0 ? "" : "Chưa nhập thiệt hại khi thiếu hàng nên mức phục vụ thấp luôn trông rẻ hơn. "}Kéo để xoay; giá trị trên ${fmt(cap)} bị cắt phẳng.`;
+  surface3d($("surface"), spec); $("surfaceTable").innerHTML = surfaceTable(spec);
+
+  const levels = Array.from({ length: 100 }, (_, i) => 0.5 + i * 0.005).concat(0.999), at = close(levels, r.csl);
+  lineChart($("curve"), { series: [{ name: "Safety stock", color: "#257de0", values: levels.map((p) => zOf(p) * r.sigma), mark: [at] }], xLabels: levels.map((p) => `${fmt(p * 100, 1)}%`), xTicks: [0, 20, 40, 60, 80, 98], xTitle: "Cycle service level", yTitle: "Safety stock", height: 230 });
+
+  const list = [r, ...(best ? [best] : [])], line = (name, f) => `<tr><td>${name}</td>${list.map((p) => `<td>${f(p)}</td>`).join("")}</tr>`;
+  $("policies").innerHTML = `<table><tr><th></th><th>Đang chọn</th>${best ? "<th>Rẻ nhất</th>" : ""}</tr>${line("Lượng đặt Q", (p) => units(p.Q))}${line("Safety stock", (p) => units(p.ss))}${line("Cycle service level", (p) => `${fmt(p.csl * 100, 1)}%`)}${line("Chi phí đặt hàng", (p) => fmt(p.ordering))}${line("Chi phí giữ hàng", (p) => fmt(p.holding))}${line("Chi phí thiếu hàng", (p) => fmt(p.shortage))}<tr class="best"><td>Tổng mỗi năm</td>${list.map((p) => `<td>${fmt(p.total)}</td>`).join("")}</tr></table>`;
+}
+$("again").onclick = () => { seed++; render(); };
+keepFresh(render);
+</script>
+</body>
+</html>

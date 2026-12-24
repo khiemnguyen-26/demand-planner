@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ABC–XYZ | Demand Planner</title>
+<meta name="description" content="Xếp nhóm mã hàng theo giá trị (ABC) và độ biến động nhu cầu (XYZ) để biết nên dồn công sức dự báo vào đâu.">
+<link rel="stylesheet" href="style.css?v=88b28186">
+</head>
+<body>
+<nav><a href="index.html">Dự báo nhu cầu</a><a href="inventory.html">Tồn kho</a><strong>ABC–XYZ</strong></nav>
+<h1>ABC–XYZ</h1>
+<p>Xếp nhóm mã hàng theo giá trị (ABC) và độ biến động nhu cầu (XYZ) để biết nên dồn công sức dự báo vào đâu.</p>
+<section class="panel">
+  <h2>Danh sách mã hàng</h2>
+  <label>Mỗi dòng: tên mã, đơn giá, rồi nhu cầu từng kỳ. Dán từ Excel hoặc ngăn cách bằng dấu chấm phẩy
+    <textarea id="data" rows="8" spellcheck="false"></textarea></label>
+  <div id="cuts" class="fields wide">
+    <label>Nhóm A tới (% giá trị) <input name="cutA" inputmode="decimal" value="80"></label>
+    <label>Nhóm B tới (% giá trị) <input name="cutB" inputmode="decimal" value="95"></label>
+    <label>Nhóm X khi CV tới <input name="cutX" inputmode="decimal" value="0,5"></label>
+    <label>Nhóm Y khi CV tới <input name="cutY" inputmode="decimal" value="1"></label>
+  </div>
+  <div class="buttons"><button id="sample" type="button">Dùng dữ liệu mẫu (số mô phỏng)</button></div>
+  <p id="error" class="error" role="alert"></p>
+</section>
+<div id="output">
+<div class="two">
+  <section class="panel"><h2>Ma trận ABC–XYZ</h2><div id="matrix" class="wrap"></div><p class="note">Màu đậm hơn là nhóm chiếm nhiều giá trị hơn.</p></section>
+  <section class="panel"><h2>Đường Pareto</h2><div id="pareto" class="chart"></div></section>
+</div>
+<section class="panel"><h2>Gợi ý cho từng nhóm</h2><div id="advice" class="wrap"></div></section>
+<section class="panel"><h2>Chi tiết</h2><div id="detail" class="wrap"></div></section>
+</div>
+<section class="panel"><h2>Cách tính</h2>
+<ul>
+  <li>Giá trị = tổng nhu cầu × đơn giá. Xếp giảm dần rồi cộng dồn: tới 80% là A, tới 95% là B, còn lại là C. Mã đứng đầu luôn thuộc A.</li>
+  <li>CV = độ lệch chuẩn mẫu / trung bình nhu cầu mỗi kỳ. Mã không có nhu cầu xếp vào Z.</li>
+</ul>
+<p>Cách làm ABC theo Introduction to Materials Management, chương 9. Ngưỡng 80/95 và 0,5/1 là quy ước hay dùng, mỗi công ty có thể đặt khác. CV cao có thể do mùa vụ, không hẳn là khó dự báo: hãy thử mã đó ở trang Dự báo.</p></section>
+<script src="calc.js?v=f068f134"></script>
+<script src="charts.js?v=2871ae03"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const rules = { cutX: { small: true }, cutY: { small: true } };
+const cut = (n) => document.querySelector(`#cuts [name=${n}]`);
+const ADVICE = {
+  AX: ["Dự báo tự động, xem lại mỗi kỳ", "Safety stock thấp, đặt thường xuyên"], AY: ["Kết hợp mô hình và ý kiến bán hàng", "Safety stock vừa, theo dõi sai số từng mã"], AZ: ["Planner xem từng mã, hỏi khách lớn", "Cân nhắc rút ngắn lead time hoặc đặt theo đơn"],
+  BX: ["Dự báo tự động", "Dùng EOQ và điểm đặt hàng"], BY: ["Dự báo tự động, xem khi có cảnh báo", "Safety stock theo sigma"], BZ: ["Thử Croston-SBA nếu ngắt quãng", "Giữ ít, đặt khi cần"],
+  CX: ["Dự báo tự động, ít xem lại", "Đặt lô lớn cho đỡ công"], CY: ["Dùng quy tắc đơn giản", "Safety stock dư một chút vì giá trị thấp"], CZ: ["Không tốn công dự báo", "Đặt theo đơn hoặc xem xét bỏ mã"],
+};
+
+function parseItems(text) {
+  const items = [], lines = text.split(/\r?\n/);
+  let n = 0;
+  for (const [i, line] of lines.entries()) {
+    if (!line.trim()) continue;
+    const c = line.split(/[\t;]/).map((s) => s.trim()), bad = (why) => ({ error: `Dòng ${i + 1}: ${why}` });
+    while (c.length > 1 && !c[c.length - 1]) c.pop();
+    if (c.length < 4) return bad("cần tên, đơn giá và ít nhất 2 kỳ nhu cầu.");
+    if (!c[0]) return bad("thiếu tên mã.");
+    for (let k = 1; k < c.length; k++) { const why = fieldProblem(c[k], { zero: k > 1 }); if (why) return bad(`cột ${k + 1} ("${c[k].slice(0, 20)}"): ${why}.`); }
+    if (n && c.length !== n) return bad(`có ${c.length - 2} kỳ nhu cầu, các dòng trên có ${n - 2}. Kỳ không bán thì ghi 0.`);
+    n = c.length;
+    items.push({ name: c[0], cost: parseNumber(c[1]), demand: c.slice(2).map((s) => parseNumber(s)) });
+  }
+  if (items.length < 2) return { error: "Cần ít nhất 2 mã hàng." };
+  if (items.length > 1000) return { error: "Tối đa 1.000 mã hàng." };
+  if (!items.some((it) => it.demand.some((d) => d > 0))) return { error: "Tất cả nhu cầu đều bằng 0." };
+  return { items };
+}
+
+function sample() {
+  const r = random(5);
+  $("data").value = Array.from({ length: 24 }, (_, i) => {
+    const level = Math.round(1200 / (i + 1) ** 0.8 + 20), noise = [0.12, 0.3, 0.7, 1.4][Math.floor(r.u() * 4)], cost = Math.round(20 + 180 * r.u()) * 1000;
+    return [`SKU-${String(i + 1).padStart(2, "0")}`, cost, ...Array.from({ length: 12 }, () => Math.max(0, Math.round(level * (1 + noise * r.normal()))))].join("; ");
+  }).join("\n");
+}
+
+function render() {
+  const inputs = [...$("cuts").querySelectorAll("input")], data = parseItems($("data").value);
+  let error = checkInputs(inputs, "", rules);
+  const c = Object.fromEntries(inputs.map((i) => [i.name, parseNumber(i.value, (rules[i.name] || {}).small)]));
+  if (!error && !(c.cutA < c.cutB && c.cutB <= 100)) { cut("cutB").setAttribute("aria-invalid", "true"); error = "Ngưỡng B phải lớn hơn ngưỡng A và không quá 100%."; }
+  if (!error && !(c.cutX < c.cutY)) { cut("cutY").setAttribute("aria-invalid", "true"); error = "Ngưỡng Y phải lớn hơn ngưỡng X."; }
+  $("data").setAttribute("aria-invalid", data.error ? "true" : "false");
+  $("error").textContent = [data.error, error].filter(Boolean).join(" ");
+  $("output").hidden = !!$("error").textContent;
+  if ($("output").hidden) return;
+
+  const { rows, total } = abcXyz(data.items, c), group = (k) => rows.filter((r) => r.abc + r.xyz === k), share = (k) => sum(group(k).map((r) => r.share));
+  const top = Math.max(...Object.keys(ADVICE).map(share));
+  $("matrix").innerHTML = `<table class="matrix"><tr><th></th><th style="text-align:center">X (đều)</th><th style="text-align:center">Y (vừa)</th><th style="text-align:center">Z (thất thường)</th></tr>${["A", "B", "C"].map((a) => `<tr><th>${a}</th>${["X", "Y", "Z"].map((x) => { const k = a + x, t = share(k) / top; return `<td style="background:${rampColor(t)};color:${t > 0.45 ? "#fff" : "#191919"}"><b>${group(k).length} mã</b>${fmt(share(k), 1)}% giá trị</td>`; }).join("")}</tr>`).join("")}</table>`;
+  lineChart($("pareto"), { series: [{ name: "% giá trị tích lũy", color: "#257de0", values: [0, ...rows.map((r) => r.cum)], dots: rows.length <= 40 }], refs: [{ y: c.cutA, name: `A: ${fmt(c.cutA)}%` }, { y: c.cutB, name: `B: ${fmt(c.cutB)}%` }], xLabels: ["0 mã", ...rows.map((r, i) => `${i + 1}. ${r.name}`)], xTicks: [0, 1, 2, 3, 4].map((k) => Math.round(k * rows.length / 4)), xTitle: "Mã hàng, giá trị giảm dần", yTitle: "% giá trị tích lũy", height: 280, digits: 1 });
+  $("advice").innerHTML = `<table><tr><th>Nhóm</th><th>Số mã</th><th style="text-align:left">Dự báo</th><th style="text-align:left">Tồn kho</th></tr>${Object.entries(ADVICE).filter(([k]) => group(k).length).map(([k, t]) => `<tr><td>${k}</td><td>${group(k).length}</td><td style="text-align:left">${t[0]}</td><td style="text-align:left">${t[1]}</td></tr>`).join("")}</table>`;
+  $("detail").innerHTML = `<table><tr><th>Mã</th><th>Tổng nhu cầu</th><th>Giá trị</th><th>% giá trị</th><th>% tích lũy</th><th>CV</th><th>Nhóm</th></tr>${rows.map((r) => `<tr><td>${escapeHtml(r.name)}</td><td>${fmt(r.units, 1)}</td><td>${fmt(r.value)}</td><td>${fmt(r.share, 1)}</td><td>${fmt(r.cum, 2)}</td><td>${r.cv === null ? "–" : fmt(r.cv, 2)}</td><td>${r.abc}${r.xyz}</td></tr>`).join("")}<tr><th>Tổng</th><th></th><th>${fmt(total)}</th><th></th><th></th><th></th><th></th></tr></table>`;
+}
+$("sample").onclick = () => { sample(); render(); };
+sample();
+keepFresh(render);
+</script>
+</body>
+</html>

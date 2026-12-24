@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dự báo nhu cầu | Demand Planner</title>
+<meta name="description" content="So bảy mô hình trên cùng một lịch sử bán hàng, chọn mô hình sai ít nhất rồi dự báo các kỳ tới.">
+<link rel="stylesheet" href="style.css?v=88b28186">
+</head>
+<body>
+<nav><strong>Dự báo nhu cầu</strong><a href="inventory.html">Tồn kho</a><a href="abcxyz.html">ABC–XYZ</a></nav>
+<h1>Dự báo nhu cầu</h1>
+<p>So bảy mô hình trên cùng một lịch sử bán hàng, chọn mô hình sai ít nhất rồi dự báo các kỳ tới.</p>
+<div class="side">
+<section class="panel">
+  <h2>Lịch sử nhu cầu</h2>
+  <label>Dán một cột từ Excel, kỳ cũ nhất trước
+    <textarea id="data" rows="12" spellcheck="false"></textarea></label>
+  <p class="note">Số lẻ dùng dấu phẩy hoặc chấm, không có dấu phân cách hàng nghìn.</p>
+  <label>Dữ liệu mẫu
+    <select id="sample"></select></label>
+  <div id="options" class="fields">
+    <label>Kỳ/mùa vụ (1 = không có) <input name="season" inputmode="numeric" value="12"></label>
+    <label>Số kỳ dự báo <input name="horizon" inputmode="numeric" value="6"></label>
+    <label>Mô hình <select id="model"></select></label>
+    <label>Hệ số <select id="mode"><option value="auto">Tự tối ưu</option><option value="manual">Nhập tay</option></select></label>
+  </div>
+  <div id="manual" class="fields" hidden>
+    <label>α (level) <input name="a" inputmode="decimal" value="0,1"></label>
+    <label>β (trend) <input name="b" inputmode="decimal" value="0,2"></label>
+    <label>γ (seasonal) <input name="g" inputmode="decimal" value="0,1"></label>
+    <label>N (moving average) <input name="N" inputmode="numeric" value="4"></label>
+  </div>
+  <p id="error" class="error" role="alert"></p>
+</section>
+<div id="top">
+  <section class="panel"><div id="stats" class="stats" aria-live="polite"></div><p id="warn" class="warn"></p></section>
+  <section class="panel" style="margin-top:16px"><h2 id="mainTitle">Dự báo</h2><div id="mainLegend"></div><div id="main" class="chart"></div></section>
+</div>
+</div>
+<div id="output">
+<section class="panel"><h2>So sánh mô hình</h2><div id="compare" class="wrap"></div><p id="compareNote" class="note"></p></section>
+<div class="two">
+  <section class="panel"><h2 id="surfaceTitle">Sai số theo α và β</h2><p id="surfaceNote" class="note"></p><div id="surface" class="chart"></div>
+    <div class="ramp">thấp <i></i> cao</div><details><summary>Xem bảng số</summary><div id="surfaceTable"></div></details></section>
+  <section class="panel"><h2>Tracking signal</h2><p class="note">Tổng sai số tích lũy chia MAD. Dương là dự báo cao hơn thực tế. Ra ngoài ±4 thì nên xem lại mô hình; nơi khác dùng ±6.</p><div id="signal" class="chart"></div>
+    <h2 style="margin-top:16px">Số dự báo</h2><div id="future" class="wrap"></div><p id="sigma" class="note"></p>
+    <div class="buttons"><button id="toStock" type="button">Dùng số này để tính tồn kho</button></div></section>
+</div>
+</div>
+<section class="panel"><h2>Cách tính và nguồn</h2>
+<ul>
+  <li>Moving average, exponential smoothing, Holt, Winter (mùa vụ nhân) và cách khởi tạo: Chopra, Supply Chain Management, chương 7. Công cụ được đối chiếu với case Tahoe Salt trong sách.</li>
+  <li>Croston-SBA dành cho nhu cầu ngắt quãng, dùng khi ADI từ 1,32. Phân loại nhu cầu theo ngưỡng Syntetos-Boylan: ADI 1,32 và CV² 0,49.</li>
+  <li>Phần thử là những kỳ cuối, không dùng để chọn hệ số. Mỗi kỳ được dự báo trước một kỳ. Mô hình có MAD phần thử thấp nhất được chọn; với nhu cầu ngắt quãng thì dùng RMSE.</li>
+  <li>FVA (forecast value added) = 1 − sai số / sai số của Naive. Số âm nghĩa là tệ hơn việc lấy luôn nhu cầu kỳ trước.</li>
+  <li>Khoảng dự báo 80% là xấp xỉ, giả định sai số phân phối chuẩn. Công cụ chưa tính khuyến mãi, lễ Tết hay hàng mới.</li>
+</ul></section>
+<script src="calc.js?v=f068f134"></script>
+<script src="charts.js?v=2871ae03"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const SAMPLES = {
+  month: { name: "Hàng tiêu dùng, 48 tháng (số mô phỏng)", season: 12, horizon: 6, build() { const r = random(7), s = [1.25, 0.7, 0.9, 0.95, 1, 1.05, 1.08, 1.02, 0.95, 0.98, 1.02, 1.1]; return s.concat(s, s, s).map((k, i) => Math.round((900 + 9 * i) * k * (1 + 0.06 * r.normal()))); } },
+  tahoe: { name: "Tahoe Salt, 12 quý (Chopra, bảng 7-1)", season: 4, horizon: 4, build: () => [8000, 13000, 23000, 34000, 10000, 18000, 23000, 38000, 12000, 13000, 32000, 41000] },
+  spare: { name: "Phụ tùng, 36 tháng, ngắt quãng (số mô phỏng)", season: 1, horizon: 6, build() { const r = random(11); return Array.from({ length: 36 }, () => (r.u() < 0.4 ? Math.max(1, Math.round(12 + 3 * r.normal())) : 0)); } },
+};
+const Z80 = zOf(0.9), opt = (n) => document.querySelector(`#options [name=${n}], #manual [name=${n}]`);
+$("sample").innerHTML = '<option value="">Dữ liệu của bạn</option>' + Object.entries(SAMPLES).map(([k, s]) => `<option value="${k}">${s.name}</option>`).join("");
+$("model").innerHTML = '<option value="">Tự chọn tốt nhất</option>' + Object.entries(MODELS).map(([k, m]) => `<option value="${k}">${m.name}</option>`).join("");
+function load(key) { const s = SAMPLES[key]; $("sample").value = key; $("data").value = s.build().join("\n"); opt("season").value = s.season; opt("horizon").value = s.horizon; }
+$("sample").onchange = () => { if ($("sample").value) { load($("sample").value); render(); } };
+$("data").addEventListener("input", () => { $("sample").value = ""; });
+const paramText = (p) => Object.entries(p).map(([k, v]) => `${{ a: "α", b: "β", g: "γ", N: "N" }[k]} ${fmt(v, 3)}`).join("; ") || "–";
+const pct = (v) => (v === null || v === undefined ? "–" : `${fmt(v * 100, 1)}%`);
+
+function read() {
+  const manual = $("mode").value === "manual", inputs = [opt("season"), opt("horizon"), ...(manual ? $("manual").querySelectorAll("input") : [])];
+  let error = checkInputs(inputs, "", { season: { integer: true }, horizon: { integer: true }, N: { integer: true }, a: { small: true }, b: { small: true, zero: true }, g: { small: true, zero: true } });
+  const v = Object.fromEntries(inputs.map((i) => [i.name, parseNumber(i.value, true)]));
+  const flag = (i, why) => { if (!error) { i.setAttribute("aria-invalid", "true"); error = why; } };
+  if (v.season > 60) flag(opt("season"), "Số kỳ mỗi mùa vụ tối đa là 60.");
+  if (v.horizon > 60) flag(opt("horizon"), "Số kỳ dự báo tối đa là 60.");
+  if (manual) for (const k of ["a", "b", "g"]) if (v[k] > 1) flag(opt(k), "Các hệ số α, β, γ nằm trong khoảng 0 đến 1.");
+  const data = parseSeries($("data").value);
+  if (!data.error) {
+    if (data.values.length < 8) data.error = `Cần ít nhất 8 kỳ lịch sử, hiện có ${data.values.length}.`;
+    else if (data.values.length > 400) data.error = "Tối đa 400 kỳ lịch sử.";
+    else if (!data.values.some((d) => d > 0)) data.error = "Lịch sử toàn số 0, không có gì để dự báo.";
+    else if (manual && v.N > data.values.length / 2) flag(opt("N"), "N không được quá nửa số kỳ lịch sử.");
+  }
+  $("data").setAttribute("aria-invalid", data.error ? "true" : "false");
+  return { error: [data.error, error].filter(Boolean).join(" "), y: data.values, ...v, manual: manual ? { ma: { N: v.N }, ses: { a: v.a }, holt: { a: v.a, b: v.b }, winter: { a: v.a, b: v.b, g: v.g }, sba: { a: v.a } } : {} };
+}
+
+let handoff = "";
+function render() {
+  $("manual").hidden = $("mode").value !== "manual";
+  const q = read();
+  $("error").textContent = q.error;
+  $("top").hidden = $("output").hidden = !!q.error;
+  if (q.error) return;
+  const { y, season: p, horizon: H } = q, n = y.length, cmp = compareModels(y, p, q.manual), pattern = demandPattern(y);
+  const asked = cmp.rows.find((r) => r.key === $("model").value), row = asked && !asked.skip ? asked : cmp.rows.find((r) => r.key === cmp.best);
+  const out = project(row, p, H, Z80), total = sum(out.points.map((x) => x.f));
+
+  const notes = [];
+  if (asked && asked.skip) notes.push(`${asked.name} không dùng được với dữ liệu này nên đang hiện ${row.name}.`);
+  if (p > 1 && cmp.rows.find((r) => r.key === "winter").skip) notes.push(n < 2 * p ? `Winter cần ít nhất ${2 * p} kỳ (hai mùa vụ), hiện có ${n}.` : "Winter không dùng được vì xu hướng đi xuống tới 0.");
+  else if (p > 1 && !cmp.rows.find((r) => r.key === "winter").test) notes.push(`Winter chưa được chấm điểm: cần ${2 * p + cmp.K} kỳ để vừa huấn luyện vừa thử, hiện có ${n}.`);
+  if (row.fva !== null && row.fva !== undefined && row.fva <= 0 && row.key !== "naive") notes.push("Mô hình đang chọn không tốt hơn Naive trên phần thử.");
+  if (cmp.metric === "RMSE") notes.push("Nhu cầu ngắt quãng nên mô hình được chấm bằng RMSE: MAD sẽ thưởng cho dự báo bằng 0. Số dự báo là mức trung bình mỗi kỳ, không phải lượng bán của từng kỳ; công thức safety stock ở trang Tồn kho kém chính xác với kiểu này.");
+  if (total === 0) notes.push("Dự báo bằng 0 cho mọi kỳ: thử chọn Croston-SBA hoặc Exponential smoothing trước khi kết luận là hết nhu cầu.");
+  $("warn").textContent = notes.join(" ");
+
+  $("stats").innerHTML = [["Mô hình", row.name.replace(/ \(.*/, "")], [`Tổng ${H} kỳ tới`, fmt(total)], [`${cmp.metric} phần thử`, row.test ? fmt(row.score, 1) : "–"], ["WAPE phần thử", pct(row.test && row.test.wape)], ["FVA so với Naive", pct(row.fva)], ["Kiểu nhu cầu", pattern.name.replace(/ \(.*/, "")]]
+    .map(([k, v]) => `<div>${k}<b>${v}</b></div>`).join("");
+
+  const labels = [...y.map((_, i) => `Kỳ ${i + 1}`), ...out.points.map((_, i) => `Kỳ ${n + i + 1}`)], blank = (k) => Array(k).fill(null);
+  $("mainTitle").textContent = `Thực tế và dự báo bằng ${row.name}`;
+  legend($("mainLegend"), [{ name: "Thực tế", color: "#257de0" }, { name: "Dự báo", color: "#f47230" }, { name: "Khoảng dự báo 80%", color: "#f47230", shape: "area" }]);
+  lineChart($("main"), {
+    series: [{ name: "Thực tế", color: "#257de0", values: [...y, ...blank(H)] }, { name: "Dự báo", color: "#f47230", values: [...row.run.F.map((f) => (f === null ? null : Math.max(0, f))), ...out.points.map((x) => x.f)], mark: [n + H - 1] }],
+    bands: [{ name: "Khoảng 80%", color: "#f47230", lo: [...blank(n), ...out.points.map((x) => x.lo)], hi: [...blank(n), ...out.points.map((x) => x.hi)] }],
+    xLabels: labels, xTitle: "Kỳ", yTitle: "Nhu cầu mỗi kỳ", height: 320,
+  });
+
+  $("compare").innerHTML = `<table><tr><th>Mô hình</th><th>Hệ số</th><th>${cmp.metric} phần thử</th><th>WAPE phần thử</th><th>Tổng lệch phần thử</th><th>FVA</th><th>MAD toàn kỳ</th><th>MAPE toàn kỳ</th></tr>${cmp.rows.map((r) => (r.skip
+    ? `<tr><td>${r.name}</td><td colspan="7">Không phù hợp với dữ liệu này</td></tr>`
+    : `<tr class="${r === row ? "best" : ""}"><td>${r.name}${r.key === cmp.best ? " (tốt nhất)" : ""}</td><td>${paramText(r.params)}</td><td>${r.test ? fmt(r.score, 1) : "–"}</td><td>${pct(r.test && r.test.wape)}</td><td>${r.test ? fmt(r.test.bias, 1) : "–"}</td><td>${pct(r.fva)}</td><td>${r.all ? fmt(r.all.mad, 1) : "–"}</td><td>${pct(r.all && r.all.mape)}</td></tr>`)).join("")}</table>`;
+  $("compareNote").textContent = `Phần thử là ${cmp.K} kỳ cuối. Hệ số trong bảng được tối ưu trên toàn bộ lịch sử để dự báo tương lai; điểm phần thử dùng hệ số riêng của phần huấn luyện. MAPE để trống khi có kỳ bằng 0. Kiểu nhu cầu: ${pattern.name}, ADI ${fmt(pattern.adi, 2)}, CV² ${fmt(pattern.cv2, 2)}.`;
+
+  // Mặt sai số: Winter nếu dữ liệu đủ mùa vụ, nếu không thì Holt.
+  const w = cmp.rows.find((r) => r.key === "winter"), s = !w.skip && row.key !== "holt" ? w : cmp.rows.find((r) => r.key === "holt");
+  const xs = Array.from({ length: 19 }, (_, i) => (i + 1) / 20), z = xs.map((a) => xs.map((b) => errors(y, MODELS[s.key].run(y, { ...s.params, a, b }, s.init).F).mad));
+  let min = [0, 0]; z.forEach((r, i) => r.forEach((v, j) => { if (v < z[min[0]][min[1]]) min = [i, j]; }));
+  const sorted = z.flat().sort((a, b) => a - b), cap = Math.max(sorted[Math.floor(sorted.length * 0.85)], z[min[0]][min[1]] * 1.5);
+  const spec = { xs, ys: xs, z, cap, x: { title: "α", text: (v) => fmt(v, 2) }, y: { title: "β", text: (v) => fmt(v, 2) }, zAxis: { title: "MAD toàn kỳ", text: (v) => fmt(v, 1) }, marks: [{ i: min[0], j: min[1], name: `thấp nhất ${fmt(z[min[0]][min[1]], 1)}`, color: "#f47230" }] };
+  $("surfaceTitle").textContent = `Mặt sai số của ${s.name.replace(/ \(.*/, "")} theo α và β`;
+  $("surfaceNote").textContent = `${s.key === "winter" ? `Giữ γ = ${fmt(s.params.g, 2)}. ` : ""}Vùng phẳng quanh đáy nghĩa là kết quả ít nhạy với hệ số. Kéo để xoay${sorted[sorted.length - 1] > cap ? `; giá trị trên ${fmt(cap)} bị cắt phẳng` : ""}.`;
+  surface3d($("surface"), spec); $("surfaceTable").innerHTML = surfaceTable(spec);
+
+  const ts = trackingSignal(y, row.run.F);
+  lineChart($("signal"), { series: [{ name: "Tracking signal", color: "#257de0", values: ts }], refs: [{ y: 4, name: "+4" }, { y: -4, name: "−4" }], xLabels: labels.slice(0, n), xTitle: "Kỳ", yTitle: "Tracking signal", height: 200, digits: 2 });
+  $("future").innerHTML = `<table><tr><th>Kỳ</th><th>Dự báo</th><th>Thấp (80%)</th><th>Cao (80%)</th></tr>${out.points.map((x, i) => `<tr><td>${labels[n + i]}</td><td>${fmt(x.f)}</td><td>${fmt(x.lo)}</td><td>${fmt(x.hi)}</td></tr>`).join("")}</table>`;
+  $("sigma").textContent = `Sigma sai số một kỳ: ${fmt(out.sigma, 1)}, lấy số lớn hơn giữa toàn kỳ và phần thử.`;
+  const plain = (v) => String(Number(v.toFixed(2)));
+  handoff = `inventory.html#d=${plain(total / H)}&s=${plain(out.sigma)}`;
+}
+$("toStock").onclick = () => { location.href = handoff; };
+load("month");
+keepFresh(render);
+</script>
+</body>
+</html>
