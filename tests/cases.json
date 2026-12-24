@@ -1,0 +1,21 @@
+[
+  { "source": "Chopra ch.7, ví dụ 7-1, moving average 4 kỳ", "fn": "ma", "input": { "y": [38, 35, 77, 90], "N": 4 }, "expected": { "next": 60 }, "tolerance": 0.005 },
+  { "source": "Chopra ch.7, ví dụ 7-2, SES", "fn": "ses", "input": { "y": [38, 35, 77, 90], "a": 0.1 }, "expected": { "L": 60.90 }, "tolerance": 0.006 },
+  { "source": "Chopra ch.7, ví dụ 7-3, Holt, khách đến Nhật Bản", "fn": "holt", "input": { "y": [3417774, 3511513, 4208095, 4627478, 5247125, 6130262], "a": 0.1, "b": 0.2 }, "expected": { "next": 6439353 }, "tolerance": 6500 },
+  { "source": "Chopra ch.7, Tahoe Salt, moving average 4 kỳ", "fn": "ma", "input": { "y": "tahoe", "N": 4 }, "expected": { "next": 24500, "mad": 9719, "mape": 0.49 }, "tolerance": 0.6 },
+  { "source": "Chopra ch.7, Tahoe Salt, SES", "fn": "ses", "input": { "y": "tahoe", "a": 0.1 }, "expected": { "L": 23490, "mad": 10208, "mape": 0.59, "tsMin": -1.38, "tsMax": 2.25 }, "tolerance": 0.6 },
+  { "source": "Chopra ch.7, Tahoe Salt, Holt", "fn": "holt", "input": { "y": "tahoe", "a": 0.1, "b": 0.2 }, "expected": { "L": 30443, "T": 1541, "mad": 8836, "mape": 0.52, "next": 31984 }, "tolerance": 0.6 },
+  { "source": "Chopra ch.7, Tahoe Salt, Winter, khởi tạo", "fn": "winterInit", "input": { "y": "tahoe", "p": 4 }, "expected": { "L": 18439, "T": 524 }, "tolerance": 0.6 },
+  { "source": "Arnold, Introduction to Materials Management, bài 8.4", "fn": "sesStep", "input": { "L": 22000, "d": 21000, "a": 0.1 }, "expected": { "next": 21900 }, "tolerance": 0.005 },
+  { "source": "Arnold, bài 8.18", "fn": "errors", "input": { "F": [110, 110, 110, 110, 110], "y": [85, 105, 120, 100, 90] }, "expected": { "mad": 14 }, "tolerance": 0.005 },
+  { "source": "Arnold, bài 10.3", "fn": "policy", "input": { "demand": 400000, "sd": 0, "lead": 1, "periods": 1, "orderCost": 35, "hold": 1.98, "target": 0.9 }, "expected": { "eoq": 3761, "ordering": 3723, "holding": 3723, "total": 7446 }, "tolerance": 0.6 },
+  { "source": "Arnold, bài 10.4", "fn": "policy", "input": { "demand": 1000, "sd": 0, "lead": 1, "periods": 1, "orderCost": 5, "hold": 4, "target": 0.9 }, "expected": { "eoq": 50, "ordering": 100, "holding": 100 }, "tolerance": 0.005 },
+  { "source": "Arnold, bài 10.1", "fn": "policy", "input": { "demand": 5200, "sd": 0, "lead": 1, "periods": 1, "orderCost": 50, "hold": 2, "target": 0.9, "q": 500 }, "expected": { "average": 250, "orders": 10.4, "holding": 500, "ordering": 520, "total": 1020 }, "tolerance": 0.005 },
+  { "source": "Arnold, bài 11.5b (bảng z làm tròn 1,04)", "fn": "policy", "input": { "demand": 250, "sd": 130, "lead": 1, "periods": 1, "orderCost": 1, "hold": 1, "target": 0.85 }, "expected": { "ss": 135, "rop": 385 }, "tolerance": 0.8 },
+  { "source": "Arnold, bài 11.10", "fn": "policy", "input": { "demand": 1, "sd": 100, "lead": 3, "periods": 1, "orderCost": 1, "hold": 1, "target": 0.9 }, "expected": { "sigma": 173 }, "tolerance": 0.5 },
+  { "source": "Chopra ch.11, ví dụ 11-1", "fn": "policy", "input": { "demand": 1000, "sd": 0, "lead": 1, "periods": 12, "orderCost": 4000, "hold": 100, "target": 0.9 }, "expected": { "eoq": 980 }, "tolerance": 0.5 },
+  { "source": "Chopra ch.12, ví dụ 12-3", "fn": "policy", "input": { "demand": 2500, "sd": 500, "lead": 2, "periods": 52, "orderCost": 1, "hold": 1, "target": 0.9 }, "expected": { "ss": 906 }, "tolerance": 0.5 },
+  { "source": "Chopra ch.12, ví dụ 12-5, theo fill rate", "fn": "policy", "input": { "demand": 2500, "sd": 500, "lead": 2, "periods": 52, "orderCost": 1, "hold": 1, "target": 0.975, "basis": "fill", "q": 10000 }, "expected": { "ss": 67, "esc": 250 }, "tolerance": 0.5 },
+  { "source": "Chopra ch.12, ví dụ 12-6", "fn": "policy", "input": { "demand": 2500, "sd": 800, "lead": 9, "periods": 52, "orderCost": 1, "hold": 1, "target": 0.95 }, "expected": { "ss": 3948 }, "tolerance": 0.5 },
+  { "source": "Chopra ch.12, ví dụ 12-7, lead time biến động", "fn": "policy", "input": { "demand": 2500, "sd": 500, "lead": 7, "leadSd": 7, "periods": 365, "orderCost": 1, "hold": 1, "target": 0.9 }, "expected": { "sigma": 17550, "ss": 22491 }, "tolerance": 0.5 }
+]
